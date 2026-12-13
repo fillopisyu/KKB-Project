@@ -1,21 +1,29 @@
-# FinSage 🏢
+# FinSage
+
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
+![LangChain](https://img.shields.io/badge/LangChain-1C3C3C?style=flat-square&logo=langchain&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)
+![ChromaDB](https://img.shields.io/badge/ChromaDB-4B5563?style=flat-square)
+![KKB Hackathon](https://img.shields.io/badge/KKB-Hackathon-0F766E?style=flat-square)
 
 > **Yapay Zeka Destekli ESG Form Oto-Doldurma Sistemi** - Gelişmiş agentic mimari kullanarak çoklu kaynaktan akıllı veri çıkarımı ve form otomasyonu
+
+Kredi Kayıt Bürosu (KKB) Hackathon'u için geliştirildi.
 
 FinSage, sürdürülebilirlik ve ESG anketlerini otomatik olarak dolduran gelişmiş bir yapay zeka sistemidir. Excel/CSV verileri, PDF raporları ve web sayfaları gibi birden fazla kaynaktan bilgi çıkarır. Paralel işleme ve yüksek doğruluk için çoklu ajan mimarisi ile inşa edilmiştir.
 
 ---
 
-## ✨ Öne Çıkan Özellikler
+## Öne Çıkan Özellikler
 
-### 🤖 Çoklu Ajan Mimarisi
+### Çoklu Ajan Mimarisi
 - **Veri Ajanı**: Yapılandırılmış verileri (Excel, CSV) akıllı birim dönüşümü ile analiz eder
 - **Doküman Ajanı**: RAG (Retrieval Augmented Generation) kullanarak PDF'lerden bilgi çıkarır
 - **Web Tarayıcı Ajanı**: ChromaDB tabanlı kalıcı önbellekleme ile web içeriği getirir ve analiz eder
 - **Değerlendirici Ajan**: Kaynak kalitesi ve veri tamlığına dayalı güven skoru hesaplar
 
 
-### 🔍 Akıllı Özellikler
+### Akıllı Özellikler
 - **LLM Tabanlı Kaynak Tespiti**: Otomatik dosya tipi tespiti ve yönlendirme stratejisi
 - **Otomatik Birim Dönüşümü**: Akıllı dönüşüm (MWh→kWh, ton→kg, m³→litre, GJ→kWh)
 - **Çoklu Seçim Desteği**: Tek seçimli, çoklu seçimli ve açık metin sorularını işler
@@ -24,7 +32,7 @@ FinSage, sürdürülebilirlik ve ESG anketlerini otomatik olarak dolduran geliş
 
 ---
 
-## 📁 Modüler Kod Yapısı
+## Modüler Kod Yapısı
 
 Proje, net sorumluluk ayrımı ile temiz, modüler bir mimari takip eder:
 
@@ -33,7 +41,7 @@ finsage/
 ├── app.py                          # Ana Streamlit uygulaması ve orkestrasyon
 ├── main.py                         # CLI giriş noktası (Streamlit alternatifi)
 │
-├── agents/                         # 🤖 Uzmanlaşmış Yapay Zeka Ajanları
+├── agents/                         # Uzmanlaşmış Yapay Zeka Ajanları
 │   ├── __init__.py
 │   ├── data_agent.py              # Excel/CSV yapılandırılmış veri analizcisi
 │   ├── doc_agent.py               # PDF doküman RAG ajanı (LangChain)
@@ -43,28 +51,28 @@ finsage/
 │   ├── web_scraper_trafilatura.py # Trafilatura yedek tarayıcı
 │   └── evaluator.py               # Cevap güven değerlendirme mantığı
 │
-├── core/                          # ⚙️ Çekirdek Konfigürasyon ve Yardımcılar
+├── core/                          # Çekirdek Konfigürasyon ve Yardımcılar
 │   ├── __init__.py
 │   ├── config.py                  # LLM, embedding modelleri ve uygulama ayarları
 │   ├── logger.py                  # Merkezi loglama kurulumu
 │   └── unit_converter.py          # Birim dönüşüm mantığı ve doğrulama
 │
-├── ingestion/                     # 📥 Veri Alım Pipeline'ı
+├── ingestion/                     # Veri Alım Pipeline'ı
 │   ├── __init__.py
 │   └── processor.py               # LLM tabanlı dosya yönlendirme ve depolama
 │
-├── utils/                         # 🛠️ Yardımcı Fonksiyonlar
+├── utils/                         # Yardımcı Fonksiyonlar
 │   ├── __init__.py
 │   ├── validators.py              # Girdi doğrulama ve temizleme
 │   └── math_tool.py               # Ajanlar için matematiksel işlemler
 │
-├── data/                          # 📂 Veri Depolama
+├── data/                          # Veri Depolama
 │   └── chroma_db/                 # ChromaDB vektör veritabanı (PDF + web önbellek)
 │
-├── logs/                          # 📝 Uygulama Logları
+├── logs/                          # Uygulama Logları
 │   └── finsage_YYYYMMDD.log
 │
-├── tests/                         # 🧪 Test Dosyaları
+├── tests/                         # Test Dosyaları
 │   └── ...                        # Çeşitli test scriptleri ve çıktıları
 │
 ├── requirements.txt               # Python bağımlılıkları
@@ -104,7 +112,7 @@ Her ajan belirli bir veri kaynağı için tasarlanmıştır:
 
 ---
 
-## 🏗️ Genel Sistem Mimarisi
+## Genel Sistem Mimarisi
 
 ### Üst Seviye Sistem Tasarımı
 
@@ -178,7 +186,7 @@ graph TB
 
 ---
 
-## 🤖 Agentic Mimari: Karar Verme ve Görev İşleme
+## Agentic Mimari: Karar Verme ve Görev İşleme
 
 ### Çoklu Ajan Koordinasyon Akışı
 
@@ -332,7 +340,7 @@ flowchart TD
 
 ---
 
-## 🔄 Doküman Okuma Süreci ve RAG Pipeline
+## Doküman Okuma Süreci ve RAG Pipeline
 
 ### Doküman Alım Pipeline'ı
 
@@ -429,7 +437,7 @@ flowchart TD
 
 ---
 
-## 📊 Performans Optimizasyon Stratejisi
+## Performans Optimizasyon Stratejisi
 
 ### Paralel İşleme Mimarisi
 
@@ -509,7 +517,7 @@ flowchart TD
 
 ---
 
-## 🚀 Hızlı Başlangıç
+## Hızlı Başlangıç
 
 ### Gereksinimler
 - Python 3.11+
@@ -550,7 +558,7 @@ Uygulama `http://localhost:8501` adresinde açılacaktır
 
 ---
 
-## 📖 Kullanım Kılavuzu
+## Kullanım Kılavuzu
 
 ### 1. Veri Kaynaklarını Yükleyin
 
@@ -558,7 +566,7 @@ Uygulama `http://localhost:8501` adresinde açılacaktır
 - **Rapor Yükle**: PDF dokümanlar, Word dosyaları, Excel sayfaları, CSV dosyaları
   - PDF/DOCX → Vektör veritabanına (ChromaDB) işlenir
   - Excel/CSV → HTML tablolarına dönüştürülür ve RAM'de saklanır
-- **Web URL Ekle**: URL eklemek için "🌐 Web Tarama Ayarları"na tıklayın
+- **Web URL Ekle**: URL eklemek için "Web Tarama Ayarları"na tıklayın
   - Bağlantılı sayfaları özyinelemeli taramak için "Tarama Modu"nu aktifleştirin
   - Derinlik (1-5 seviye) ve sayfa limiti (5-50 sayfa) yapılandırın
 
@@ -591,24 +599,24 @@ Uygulama `http://localhost:8501` adresinde açılacaktır
 
 ### 3. Cevapları Oluşturun
 
-**"✨ Yapay Zeka ile Formu Doldur"** butonuna tıklayın
+**"Yapay Zeka ile Formu Doldur"** butonuna tıklayın
 
 Sistem:
-1. ✅ Soruları paralel işler (5 worker)
-2. 📊 Canlı güncellemelerle gerçek zamanlı ilerleme gösterir
-3. ⏱️ Tamamlandıktan sonra performans metriklerini gösterir
-4. 📝 Formu AI üretimi cevaplar + kanıtlarla doldurur
+1. Soruları paralel işler (5 worker)
+2. Canlı güncellemelerle gerçek zamanlı ilerleme gösterir
+3. ⏱Tamamlandıktan sonra performans metriklerini gösterir
+4. Formu AI üretimi cevaplar + kanıtlarla doldurur
 
 **Performans Gösterimi:**
 ```
-📊 SORU CEVAPLAMA PERFORMANS RAPORU
-⏱️ Gerçek Toplam Süre: 45.2s (butona basıştan itibaren)
-📝 Toplam Soru: 25
-⚡ Soru Süreleri Toplamı: 3d 45s (225s)
-📊 Ortalama Süre/Soru: 9.0s
-🚀 En Hızlı: 2.1s
-🐌 En Yavaş: 23.4s
-⚡ Paralel Kazanç: %397 daha hızlı
+SORU CEVAPLAMA PERFORMANS RAPORU
+⏱Gerçek Toplam Süre: 45.2s (butona basıştan itibaren)
+Toplam Soru: 25
+Soru Süreleri Toplamı: 3d 45s (225s)
+Ortalama Süre/Soru: 9.0s
+En Hızlı: 2.1s
+En Yavaş: 23.4s
+Paralel Kazanç: %397 daha hızlı
 ```
 
 ### 4. İnceleyin & Gönderin
@@ -616,17 +624,17 @@ Sistem:
 - Güven skorlarıyla (0-100) AI önerilerini inceleyin
 - Kanıt ve kaynak atıflarını kontrol edin
 - Gerekirse cevapları manuel olarak ayarlayın
-- **"✅ Formu Onayla ve Kaydet"** butonuna tıklayın
+- **"Formu Onayla ve Kaydet"** butonuna tıklayın
 - Sonuçları JSON olarak indirin
 
 **Güven Göstergeleri:**
-- 🟢 **70-100**: Yüksek güven (güvenilir kaynaklardan güçlü kanıt)
-- 🟡 **40-69**: Orta güven (kısmi kanıt veya harici kaynaklar)
-- 🔴 **0-39**: Düşük güven (zayıf veya çelişkili kanıt)
+- **70-100**: Yüksek güven (güvenilir kaynaklardan güçlü kanıt)
+- **40-69**: Orta güven (kısmi kanıt veya harici kaynaklar)
+- **0-39**: Düşük güven (zayıf veya çelişkili kanıt)
 
 ---
 
-## ⚙️ Konfigürasyon Seçenekleri
+## Konfigürasyon Seçenekleri
 
 ### `core/config.py`
 
@@ -679,7 +687,7 @@ llm_reasoning = ChatOpenAI(
 
 ---
 
-## 🧪 Test
+## Test
 
 Uçtan uca testleri çalıştırın:
 ```bash
@@ -695,7 +703,7 @@ python -m pytest tests/test_agents.py -v
 
 ---
 
-## 📝 Loglama
+## Loglama
 
 Loglar günlük rotasyon ile `logs/finsage_YYYYMMDD.log` dosyasına yazılır.
 
@@ -715,7 +723,7 @@ Get-Content logs/finsage_$(Get-Date -Format "yyyyMMdd").log -Wait
 
 ---
 
-## 🛠️ Sorun Giderme
+## Sorun Giderme
 
 ### Yaygın Sorunlar
 
@@ -745,7 +753,7 @@ pip install --upgrade chromadb
 
 ---
 
-## 🤝 Katkıda Bulunma
+## Katkıda Bulunma
 
 1. Depoyu fork edin
 2. Bir özellik dalı oluşturun (`git checkout -b feature/harika-ozellik`)
@@ -761,13 +769,13 @@ pip install --upgrade chromadb
 
 ---
 
-## 📄 Lisans
+## Lisans
 
 Bu proje özel ve gizlidir.
 
 ---
 
-## 🙏 Teşekkürler
+## Teşekkürler
 
 - **LangChain**: Ajan framework'ü ve RAG implementasyonu
 - **Streamlit**: Güzel reaktif UI framework'ü
@@ -777,12 +785,12 @@ Bu proje özel ve gizlidir.
 
 ---
 
-## 📧 İletişim
+## İletişim
 
 Sorular veya destek için lütfen KKB Greendeks geliştirme ekibi ile iletişime geçin.
 
 ---
 
-**❤️ ile KKB Greendeks için geliştirildi**
+**ile KKB Greendeks için geliştirildi**
 
 *Son Güncelleme: Aralık 2025*
