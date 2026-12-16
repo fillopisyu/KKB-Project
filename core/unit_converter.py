@@ -44,6 +44,23 @@ def normalize_unit(unit: str) -> str:
     return UNIT_ALIASES.get(unit_lower, unit)
 
 
+def parse_number(text: str) -> float:
+    """
+    Parse Turkish ("3.180", "1.234,5") and English ("3,180", "1,234.5") numbers.
+
+    A separator followed by groups of exactly three digits is a thousands separator,
+    otherwise it is a decimal separator. When both appear, the last one is the decimal.
+    """
+    text = re.sub(r'[\u202f\u00a0]', '.', text.strip('.,'))
+    if '.' in text and ',' in text:
+        decimal = max('.,', key=text.rfind)
+        thousands = ',' if decimal == '.' else '.'
+        return float(text.replace(thousands, '').replace(decimal, '.'))
+    if re.fullmatch(r'[1-9]\d{0,2}([.,]\d{3})+', text):
+        return float(re.sub(r'[.,]', '', text))
+    return float(text.replace(',', '.'))
+
+
 def extract_value_and_unit(text: str) -> Tuple[Optional[float], Optional[str]]:
     """
     Extract numeric value and unit from text.
@@ -66,9 +83,7 @@ def extract_value_and_unit(text: str) -> Tuple[Optional[float], Optional[str]]:
     match = re.search(pattern, text)
     if match:
         try:
-            # Remove commas and convert to float
-            value_str = match.group(1).replace(',', '')
-            value = float(value_str)
+            value = parse_number(match.group(1))
             unit = match.group(2)
             
             # Normalize unit

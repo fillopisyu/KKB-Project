@@ -30,3 +30,6 @@ data/inputs
 # --- İşletim Sistemi Dosyaları ---
 .DS_Store
 Thumbs.db
+
+# --- Loglar ---
+logs/*.log

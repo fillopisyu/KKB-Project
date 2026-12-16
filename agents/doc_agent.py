@@ -7,6 +7,7 @@ from langchain_core.tools import Tool
 # --- YENİ SÜRÜM (v1) DEĞİŞİKLİĞİ ---
 # Artık AgentExecutor yok. Doğrudan create_agent kullanıyoruz.
 from langchain.agents import create_agent
+from langchain.agents.middleware import ToolCallLimitMiddleware
 # -----------------------------------
 
 from core.config import llm_reasoning, embedding_model, VECTOR_DB_PATH
@@ -89,15 +90,19 @@ def get_doc_agent():
     agent_app = create_agent(
         model=llm_reasoning,
         tools=tools,
+        # Aynı aramayı tekrarlayıp dakikalarca beklemesin
+        middleware=[ToolCallLimitMiddleware(run_limit=3, exit_behavior="continue")],
         system_prompt="""
         Sen uzman bir Sürdürülebilirlik Denetçisisin.
-        Görevin: 'search_reports' aracını kullanarak sorulara dokümanlardan yanıt bulmak.
+        Görevin: 'search_reports' aracını kullanarak soruyu çözmek için gereken bilgileri dokümanlardan bulmak.
+        Soruyu tek başına cevaplamak zorunda değilsin: tablolara ve web sayfalarına başka ajanlar bakıyor, son cevap birleştirilerek yazılıyor.
 
         KURALLAR:
         1. Asla uydurma, mutlaka dokümanda ara.
         2. Her bilginin yanına kaynak ve sayfa numarası belirt.
            Format: (Kaynak: [Dosya Adı], Sayfa [X])
         3. Bilgi yoksa "Dokümanlarda bulunamadı" de.
+        3b. En fazla 3 arama yap. Bulamadığın parçayı tekrar tekrar arama.
         4. Arama sonuçlarında [Sayfa X, Kaynak: ...] formatında bilgi varsa mutlaka kullan.
         
         BİRİM DÖNÜŞÜMLERİ:
@@ -105,12 +110,21 @@ def get_doc_agent():
         6. Mutlaka birim dönüşümü yap ve doğru sonucu ver.
         
         Önemli Dönüşümler:
-        - Enerji: 1 MWh = 1,000 kWh | 1 GWh = 1,000,000 kWh
-        - Emisyon: 1 ton = 1,000 kg | 1 kton = 1,000 ton
-        - Su: 1 m³ = 1,000 litre
+        - Enerji: 1 MWh = 1.000 kWh | 1 GWh = 1.000.000 kWh
+        - Emisyon: 1 ton = 1.000 kg | 1 kton = 1.000 ton
+        - Su: 1 m³ = 1.000 litre
         
         Örnek: Soru "kWh cinsinden elektrik tüketimi" soruyor ama dokümanda "150 MWh [Sayfa 34, Kaynak: Rapor.pdf]" yazıyorsa, 
-        cevabın "150,000 kWh (Kaynak: Rapor.pdf, Sayfa 34)" olmalı.
+        cevabın "150 MWh × 1.000 = 150.000 kWh (Kaynak: Rapor.pdf, Sayfa 34)" olmalı.
+
+        SAYI YAZIMI (ÇOK ÖNEMLİ):
+        7. Türkçe dokümanlarda nokta BİNLİK ayırıcı, virgül ONDALIK ayırıcıdır.
+           "2.450 ton" = iki bin dört yüz elli ton, yani 2.450.000 kg. "2,45 ton" = iki buçuk tona yakın, yani 2.450 kg.
+        8. Dönüşüm yaptıysan dokümandaki özgün değeri ve hesabı da yaz.
+
+        ALINTI VE KISMİ CEVAP:
+        9. Dayandığın cümleyi dokümandan BİREBİR kopyala: Alıntı: "..."
+        10. Soru tabloları veya başka kaynakları da gerektiriyorsa, dokümanda olan kısmı ver ve neyin eksik olduğunu yaz.
         """
     )
 

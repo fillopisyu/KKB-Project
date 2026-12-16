@@ -42,19 +42,14 @@ STRUCTURED_STORE: Dict[str, List[str]] = {}
 URL_STORE: List[str] = []
 
 
-def get_existing_vector_sources() -> Set[str]:
-    """Vektör DB'de zaten var olan dosyaları listeler."""
-    if not os.path.exists(VECTOR_DB_PATH): return set()
-    try:
-        db = Chroma(persist_directory=VECTOR_DB_PATH, embedding_function=embedding_model)
-        data = db.get()
-        sources = set()
-        if data and 'metadatas' in data:
-            for meta in data['metadatas']:
-                if meta and 'source' in meta: sources.add(meta['source'])
-        return sources
-    except:
-        return set()
+def save_vectors(chunks: list) -> None:
+    """Parçaları Vektör DB'ye yazar. Aynı isimli dosyanın eski parçaları silinir, yoksa eski sürüm okunmaya devam eder."""
+    db = Chroma(persist_directory=VECTOR_DB_PATH, embedding_function=embedding_model)
+    sources = sorted({c.metadata["source"] for c in chunks})
+    old_ids = db.get(where={"source": {"$in": sources}}, include=[])["ids"]
+    db.add_documents(chunks)  # önce yenisi yazılır, hata olursa eskisi kaybolmaz
+    if old_ids:
+        db.delete(ids=old_ids)
 
 
 # --- 1. AKILLI SNIPPET (ÖNİZLEME) ALICI ---
@@ -83,6 +78,11 @@ def get_file_snippet(file_path: str) -> str:
                     snippet = "İçerik bir URL listesine benziyor: " + content
                 else:
                     snippet = content
+
+        # PDF: ilk sayfalar yeterli, Unstructured'a gerek yok
+        elif ext == '.pdf':
+            pages = PyPDFLoader(file_path).load()[:2]
+            snippet = "\n".join(p.page_content for p in pages)[:1000].strip()
 
         # Diğer tüm formatlar için UnstructuredLoader (Joker)
         else:
@@ -237,7 +237,6 @@ def process_structured(file_path, file_name, ext):
 
 # --- ANA YÖNETİCİ ---
 def ingest_files(file_paths: List[str]):
-    existing_vectors = get_existing_vector_sources()
     vector_batch = []
 
     print(f"\n🔄 Akıllı Yükleyici ({len(file_paths)} dosya)...")
@@ -254,9 +253,6 @@ def ingest_files(file_paths: List[str]):
 
         # 3. Uygula
         if strategy == "VECTOR":
-            if file_name in existing_vectors:
-                print(f"⏩ {file_name} zaten var.")
-                continue
             chunks = process_vector(path, file_name, ext)
             vector_batch.extend(chunks)
 
@@ -270,7 +266,7 @@ def ingest_files(file_paths: List[str]):
     if vector_batch:
         print(f"🚀 {len(vector_batch)} parça Vektör DB'ye yazılıyor...")
         try:
-            Chroma.from_documents(vector_batch, embedding_model, persist_directory=VECTOR_DB_PATH)
+            save_vectors(vector_batch)
             print("🎉 Vektör DB Güncellendi!")
         except Exception as e:
             print(f"❌ DB Hatası: {e}")

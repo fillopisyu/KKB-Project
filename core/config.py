@@ -1,3 +1,4 @@
+import logging
 import os
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from dotenv import load_dotenv
@@ -21,20 +22,47 @@ if not KLOUDEKS_BASE_URL:
 # --- 1. EMBEDDING MODELİ (Hafıza) ---
 # Model: qwen3-embedding-8b (Boyut: 4096)
 embedding_model = OpenAIEmbeddings(
-    model="qwen3-embedding-8b",
+    model=os.getenv("EMBEDDING_MODEL", "qwen3-embedding-8b"),
     openai_api_key=API_KEY,
     openai_api_base=KLOUDEKS_BASE_URL,
-    check_embedding_ctx_length=False
+    check_embedding_ctx_length=False,
+    request_timeout=10,
+    max_retries=3
 )
+
+class RetryEmptyChat(ChatOpenAI):
+    """
+    Model arada bir boş cevap dönüyor; boş cevap "bilgi yok" sanılmasın diye istek tekrarlanır.
+    Aynı istek aynı sunucuda yine boş dönebildiği için tekrarlar sunucu tercihi olmadan ve daha yüksek sıcaklıkla yapılır.
+    """
+
+    def _generate(self, *args, **kwargs):
+        result = super()._generate(*args, **kwargs)
+        for attempt in range(1, 4):
+            message = result.generations[0].message
+            if message.content or message.tool_calls:
+                break
+            logging.getLogger("finsage").warning(
+                f"Model boş cevap döndü ({message.response_metadata.get('finish_reason')}), tekrar {attempt}")
+            result = super()._generate(*args, **{**kwargs, "temperature": 0.3 * attempt, "extra_body": None})
+        return result
+
+
+# OpenRouter'da önce denenecek sunucular (virgülle ayrılır); doluysa diğerlerine geçilir
+LLM_PROVIDERS = [p.strip() for p in os.getenv("LLM_PROVIDERS", "").split(",") if p.strip()]
 
 # --- 2. LLM MODELİ (Beyin) ---
 # Model: gpt-oss-120b
-llm_reasoning = ChatOpenAI(
-    model="gpt-oss-120b",
+llm_reasoning = RetryEmptyChat(
+    model=os.getenv("LLM_MODEL", "gpt-oss-120b"),
     openai_api_key=API_KEY,
     openai_api_base=KLOUDEKS_BASE_URL,
     temperature=0,      # Denetçi olduğu için tutarlı olmalı
-    max_tokens=4000     # Uzun cevaplar için alan
+    max_tokens=12000,   # Düşünme adımları da bu sınırdan yer
+    reasoning_effort=os.getenv("LLM_REASONING", "high"),
+    extra_body={"provider": {"order": LLM_PROVIDERS}} if LLM_PROVIDERS else None,
+    timeout=30,         # Takılan istek tüm formu bekletmesin
+    max_retries=3
 )
 
 # --- SABİTLER ---
@@ -46,7 +74,7 @@ class AppConfig:
     """Centralized application configuration"""
     
     # Agent settings
-    MAX_PARALLEL_WORKERS = 5
+    MAX_PARALLEL_WORKERS = int(os.getenv("MAX_PARALLEL_WORKERS", "5"))
     AGENT_TIMEOUT_SECONDS = 60
     
     # Web scraper defaults

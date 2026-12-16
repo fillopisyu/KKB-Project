@@ -1,11 +1,15 @@
 import streamlit as st
+import base64
+import html
 import os
+import re
 import time
 import json
 import logging
 import concurrent.futures
 from datetime import datetime
 from typing import Dict, List
+from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage
 from streamlit.runtime.scriptrunner import get_script_run_ctx
 
@@ -22,9 +26,12 @@ from agents.data_agent import get_data_agent
 from agents.doc_agent import get_doc_agent
 from agents.web_scraper_trafilatura import get_web_scraper_agent
 from agents.evaluator import evaluate_answer
-from ingestion.processor import ingest_files
+from ingestion.processor import STRUCTURED_STORE, ingest_files
 from core.config import llm_reasoning, AppConfig
 from core.logger import logger
+from core.answer_check import find_problems
+from core.calculation import apply_calculation
+from core.source_check import check_sources, known_files
 from core.unit_converter import validate_and_convert_answer
 from utils.validators import should_use_web_scraper, validate_ai_response, validate_question_structure
 from langchain_core.prompts import ChatPromptTemplate
@@ -45,86 +52,43 @@ load_dotenv()
 import logging
 logging.getLogger("streamlit.runtime.scriptrunner.script_runner").setLevel(logging.ERROR)
 
-# --- PAGE CONFIG ---
-st.set_page_config(
-    page_title="Greendeks | KKB Dark",
-    page_icon="🏢",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
+# --- SAYFA ---
+st.set_page_config(page_title="FinSage", layout="wide", initial_sidebar_state="expanded")
 
-# --- PREMIUM KKB DARK CSS ---
 st.markdown("""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-    
-    html, body, [class*="css"] {
-        font-family: 'Inter', sans-serif !important;
-        color: #e2e8f0;
-    }
-    
-    [data-testid="stAppViewContainer"] {
-        background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-    }
-    
-    [data-testid="stHeader"] {
-        background-color: rgba(15, 23, 42, 0.8);
-        backdrop-filter: blur(10px);
-    }
-    
-    [data-testid="stSidebar"] {
-        background-color: #0b1120;
-        border-right: 1px solid rgba(255, 255, 255, 0.05);
-    }
-    
-    :root {
-        --kkb-orange: #FF5100;
-        --kkb-blue: #1B2E49;
-    }
+    .block-container { max-width: 1240px; padding: 3rem 2.5rem 4rem; }
+    h1 { font-size: 1.7rem !important; font-weight: 600 !important; padding-bottom: 0 !important; }
+    [data-testid="stForm"] { border: 0; padding: 0; }
 
-    h1, h2, h3, h4, h5, h6 { color: white !important; font-weight: 600; }
-    
-    /* Widget Styling (Form Look) */
-    .stRadio > div, .stMultiSelect > div, .stTextInput > div, .stTextArea > div {
-        background-color: rgba(255, 255, 255, 0.03);
-        border-radius: 8px;
-        padding: 10px;
-    }
-    
-    /* Question Card */
-    .question-card {
-        background-color: rgba(30, 41, 59, 0.6);
-        border: 1px solid rgba(255, 255, 255, 0.05);
-        border-radius: 12px;
-        padding: 20px;
-        margin-bottom: 20px;
-        border-left: 5px solid var(--kkb-orange);
-    }
-    
-    .evidence-box {
-        font-size: 0.85rem;
-        color: #94a3b8;
-        background: rgba(0,0,0,0.2);
-        padding: 10px;
-        border-radius: 6px;
-        margin-top: 10px;
-    }
-    
-    .stButton button {
-        background: rgba(255, 255, 255, 0.05);
-        color: white;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        border-radius: 8px;
-        transition: all 0.2s;
-    }
-    .stButton button:hover {
-        background: var(--kkb-orange);
-        border-color: var(--kkb-orange);
-        color: white;
-        font-weight: bold;
-    }
-    
-    a { color: var(--kkb-orange) !important; text-decoration: none; }
+    .marka { font-size: 1.25rem; font-weight: 600; margin: 0; }
+    .soluk { color: #5C6963; font-size: 0.9rem; margin: 0 0 1rem; }
+    .alt-baslik { font-weight: 600; margin: 1.2rem 0 0.4rem; }
+    .satir { font-size: 0.88rem; margin: 0 0 0.35rem; overflow-wrap: anywhere; }
+    .satir span { color: #5C6963; }
+
+    .soru { font-weight: 600; margin: 0 0 0.3rem; }
+    .kaynak { font-size: 0.88rem; line-height: 1.5; }
+    .kaynak .dosya { font-weight: 600; overflow-wrap: anywhere; margin: 0 0 0.3rem; }
+    .kaynak .hesap { font-weight: 600; font-variant-numeric: tabular-nums; margin: 0 0 0.3rem; }
+    .kaynak .neden { margin: 0 0 0.4rem; }
+    .kaynak .guven { color: #5C6963; margin: 0; }
+    .kaynak .kontrol { color: #9A5B00; font-weight: 600; margin: 0 0 0.4rem; }
+    .kaynak .kesit { width: 100%; border: 1px solid #D5DBD8; border-radius: 3px; margin: 0 0 0.6rem; display: block; background: #fff; }
+    .kaynak table.kesit { display: table; border-collapse: collapse; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+    .kaynak table.kesit th, .kaynak table.kesit td { border: 0; border-bottom: 1px solid #E6EAE8; padding: 0.3rem 0.5rem; text-align: right; }
+    .kaynak table.kesit th { color: #5C6963; font-weight: 400; vertical-align: bottom; line-height: 1.25; }
+    .kaynak table.kesit th:first-child, .kaynak table.kesit td:first-child { text-align: left; }
+    .kaynak tr.secili td { background: #FFE878; font-weight: 600; }
+    .kaynak .metin { padding: 0.5rem 0.7rem; }
+    .kaynak mark { background: #FFE878; color: inherit; padding: 0; }
+    hr.ayrac { border: 0; border-top: 1px solid #D5DBD8; margin: 0.6rem 0 1rem; }
+
+    /* Streamlit'in yükleme kutusundaki İngilizce metinler */
+    [data-testid="stFileUploaderDropzoneInstructions"] { display: none; }
+    [data-testid="stFileUploaderDropzone"] button p { font-size: 0; }
+    [data-testid="stFileUploaderDropzone"] button p::after { content: "Dosya seç"; font-size: 0.9rem; }
+    [data-testid="InputInstructions"], [data-testid="stSkillsNudge"] { display: none; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -189,12 +153,16 @@ def solve_question_autofill(question_obj, manual_urls=None, use_crawl=True, craw
     # 2. Gather Context from Document Agent
     doc_agent = get_doc_agent()
     doc_res = "Doküman Yok"
+    doc_raw = ""
     if doc_agent:
         try:
             result = doc_agent.invoke({"messages": [HumanMessage(content=q_txt)]})
             # Check if result is valid
             if result and "messages" in result and len(result["messages"]) > 0:
                 doc_res = result["messages"][-1].content
+                # Aramada gelen ham metin: son adım alıntıyı buradan birebir yapar
+                passages = [p for m in result["messages"] if m.type == "tool" for p in str(m.content).split("\n\n---\n\n")]
+                doc_raw = "\n\n".join(dict.fromkeys(passages))[:8000]
                 # Validate content is not empty
                 if not doc_res or doc_res.strip() == "":
                     logger.warning(f"Q{q_id}: Doc agent returned empty content")
@@ -250,7 +218,10 @@ def solve_question_autofill(question_obj, manual_urls=None, use_crawl=True, craw
     ANALİZ VERİLERİ:
     - Excel/Data: {d_res}
     - Doküman: {doc_res}
+    - Dokümandan ham bölümler: {doc_raw}
     - Web: {web_res}
+    
+    GEÇERLİ DOSYA ADLARI (başka ad yazma): {file_names}
     
     🚨 KRİTİK KAYNAK KURALI:
     - Excel/Data'da [Kaynak: dosya_adi.xlsx] varsa → Reference: "dosya_adi.xlsx"
@@ -261,14 +232,37 @@ def solve_question_autofill(question_obj, manual_urls=None, use_crawl=True, craw
     
     ÖNEMLİ KURALLAR:
     1. MATEMATİKSEL İŞLEMLER: Eğer hesaplama gerekiyorsa (toplama, çarpma, birim dönüşümü), 
-       hesaplama adımlarını açıkça göster. Örnek: "24 MWh × 1000 = 24,000 kWh"
+       hesaplama adımlarını açıkça göster. Örnek: "24 MWh × 1.000 = 24.000 kWh"
     
     2. BİRİM DÖNÜŞÜMLERİ: Soru belirli bir birimde cevap istiyorsa (örn: kWh, kg, litre), 
        kaynaklarda farklı birimlerde veri varsa (MWh, ton, m³) mutlaka dönüştür ve hesaplamayı göster!
     
+    2b. SAYI YAZIMI: Türkçe metinde nokta BİNLİK, virgül ONDALIK ayırıcıdır ("2.450 ton" = 2450 ton = 2.450.000 kg).
+       Cevapta da binlik ayırıcı olarak nokta kullan, boşluk kullanma. Dönüşüm varsa proof alanında özgün değeri ve hesabı yaz.
+    
     3. DİL: Tüm çıktılar TÜRKÇE olmalıdır. İngilizce kelime veya cümle kullanma.
     
     4. KANITLAMA: Her cevap için kaynak, kanıt ve referans belirt.
+    
+    5. KAYNAKLARI BİRLEŞTİR: Cevap birden fazla kaynaktan hesaplanıyorsa hepsini kullan. Kaynaklar çelişiyorsa bunu açıkça yaz ve farkı hesapla.
+       Soru iki şey soruyorsa suggested_value ikisini de cevaplasın (örn: "Hayır, 300 m³ fark var").
+    
+    5b. HESABI SEN YAPMA, KOD YAPACAK: Cevap için toplama, çıkarma, çarpma veya bölme gerekiyorsa formülü evidence içindeki "calculation" alanına yaz
+       ve sonucun geçeceği her yere (suggested_value ve proof) sonuç yerine [HESAP] yaz.
+       - Formülde yalnızca sayı, + - * / ve parantez olsun. Binlik ayırıcı KULLANMA, ondalık için nokta kullan.
+       - Ara sonucu yuvarlayıp yazma, asıl sayıları kullan.
+       - Birimi formülde çevir. Örnek: 400 ton salım, 50 ton ürün, "ürün başına kaç kg" sorusu için formül "400 * 1000 / 50" olur.
+       - Örnek: "50 - 120 / 400 * 100" formülü ile suggested_value "[HESAP] puan" olur.
+       - Hesap gerekmiyorsa calculation boş olsun.
+    
+    5c. AJANLARIN HESAPLARI: Excel/Data bölümündeki aylık oranlar tablodan hesaplanmıştır, karşılaştırma sorularında onları kullan.
+    
+    6. BİLGİ YOKSA: Sorulan bilgi hiçbir kaynakta yoksa suggested_value "Belgelerde bulunamadı" olsun, confidence_score en fazla 20 olsun, sources boş liste olsun. Tahmin yapma.
+    
+    7. SOURCES LİSTESİ: Cevabın dayandığı her kaynak için bir kayıt ekle. Bu alıntılar belgede otomatik olarak aranacak, o yüzden BİREBİR olmalı.
+       - Doküman: quote = "Dokümandan ham bölümler" içindeki tek bir cümlenin birebir kopyası, kendi cümlen değil
+       - Web: quote = web metnindeki tek bir cümlenin birebir kopyası
+       - Excel: quote = kullanılan satırın ilk sütunundaki ad (örn: "Ocak" veya "2025 YILI TOPLAM"), her satır için ayrı kayıt, en fazla 3 satır
     
     İSTENEN ÇIKTI (JSON):
     {{
@@ -277,9 +271,11 @@ def solve_question_autofill(question_obj, manual_urls=None, use_crawl=True, craw
       "selected_ids": "Eğer multiChoice ise eşleşen answerId'lerin listesi (örn: [1, 3, 5])",
       "confidence_score": 0-100 arası sayı,
       "evidence": {{
-        "answer": "Nihai cevap değeri. Örnek: '24,000 kWh' veya 'Evet, politika mevcut'",
-        "proof": "DETAYLI TÜRKÇE AÇIKLAMA: Cevabın nasıl bulunduğunu, hesaplama varsa adım adım göster, hangi verilerin kullanıldığını açıkla. Minimum 2-3 cümle. Örnek: 'Sürdürülebilirlik Raporu'nda 2023 yılı için 24 MWh enerji tüketimi belirtilmiştir. Sorunun istediği birim kWh olduğu için dönüşüm yapıldı: 24 MWh × 1000 = 24,000 kWh. Bu değer şirketin toplam elektrik tüketimini göstermektedir.'",
-        "reference": "SADECE VERİLEN DOSYA İSİMLERİNİ KULLAN! Yukarıdaki ANALİZ VERİLERİ bölümünde [Kaynak: dosya.pdf] formatında dosya isimleri var. Reference'ta bu isimleri AYNEN kullan, asla kendin uydurma. Eğer kaynak bilgisi yoksa 'Kaynak Belirtilmemiş' yaz. Format: 'Kaynak: [VERİLEN_DOSYA_ADI], Sayfa [X]'"
+        "answer": "Nihai cevap değeri. Örnek: '24.000 kWh' veya 'Evet, politika mevcut'",
+        "proof": "DETAYLI TÜRKÇE AÇIKLAMA: Cevabın nasıl bulunduğunu, hesaplama varsa adım adım göster, hangi verilerin kullanıldığını açıkla. En fazla 3 kısa cümle. Örnek: 'Sürdürülebilirlik Raporu'nda 2023 yılı için 24 MWh enerji tüketimi belirtilmiştir. Sorunun istediği birim kWh olduğu için dönüşüm yapıldı: 24 MWh × 1.000 = 24.000 kWh. Bu değer şirketin toplam elektrik tüketimini göstermektedir.'",
+        "reference": "SADECE VERİLEN DOSYA İSİMLERİNİ KULLAN! Yukarıdaki ANALİZ VERİLERİ bölümünde [Kaynak: dosya.pdf] formatında dosya isimleri var. Reference'ta bu isimleri AYNEN kullan, asla kendin uydurma. Eğer kaynak bilgisi yoksa 'Kaynak Belirtilmemiş' yaz. Format: 'Kaynak: [VERİLEN_DOSYA_ADI], Sayfa [X]'",
+        "calculation": "Hesap gerekiyorsa formül, yoksa boş",
+        "sources": [{{"file": "dosya adı veya tam URL", "quote": "birebir alıntı veya satır adı"}}]
       }}
     }}
     
@@ -292,9 +288,10 @@ def solve_question_autofill(question_obj, manual_urls=None, use_crawl=True, craw
     
     Örnek 1 - Matematiksel İşlem:
     {{
-      "answer": "11,932,000 kg",
-      "proof": "Kapsam 1 Emisyonlar tablosunda 2023 yılı için 11.932 tCO2e değeri bulunmaktadır. Sorunun istediği birim kg olduğu için dönüşüm yapıldı: 11.932 ton × 1000 = 11,932 kg. Bu değer doğrudan operasyonel faaliyetlerden kaynaklanan sera gazı emisyonlarını temsil etmektedir.",
-      "reference": "Kaynak: Sürdürülebilirlik_Raporu_2023.pdf, Sayfa 45, Kapsam 1 Emisyonlar Tablosu"
+      "answer": "11.932.000 kg",
+      "proof": "Kapsam 1 Emisyonlar tablosunda 2023 yılı için 11.932 tCO2e değeri bulunmaktadır. Sorunun istediği birim kg olduğu için dönüşüm yapıldı: 11.932 ton × 1.000 = 11.932.000 kg. Bu değer doğrudan operasyonel faaliyetlerden kaynaklanan sera gazı emisyonlarını temsil etmektedir.",
+      "reference": "Kaynak: Sürdürülebilirlik_Raporu_2023.pdf, Sayfa 45, Kapsam 1 Emisyonlar Tablosu",
+      "sources": [{{"file": "Sürdürülebilirlik_Raporu_2023.pdf", "quote": "2023 yılı Kapsam 1 emisyonu 11.932 tCO2e olmuştur."}}]
     }}
     
     Örnek 2 - Seçenekli Soru:
@@ -306,20 +303,44 @@ def solve_question_autofill(question_obj, manual_urls=None, use_crawl=True, craw
     
     ÖNEMLİ: 
     - "answer" alanı kısa ve net olmalı (sadece cevap)
-    - "proof" alanı detaylı açıklama ve hesaplamalar içermeli (2-3 cümle)
+    - "proof" alanı kısa açıklama ve hesaplamaları içermeli (en fazla 3 cümle)
     - "reference" alanı tam kaynak bilgisi vermeli (dosya, sayfa, tablo)
     - Tüm alanlar TÜRKÇE olmalı
+    
+    {feedback}
     """)
     
     try:
-        chain = prompt | llm_reasoning | parser
-        result = chain.invoke({
+        inputs = {
             "q_txt": q_txt, "q_type": q_type, "q_opts": q_opts,
-            "d_res": d_res, "doc_res": doc_res, "web_res": web_res
-        })
+            "file_names": ", ".join(known_files() + list(manual_urls or [])),
+            "d_res": d_res, "doc_res": doc_res, "doc_raw": doc_raw, "web_res": web_res, "feedback": ""
+        }
         
-        # Validate AI response
-        result = validate_ai_response(question_obj, result)
+        # Cevabı kod denetler: alıntı belgede var mı, hesap ve birim tutuyor mu? Sorun varsa en fazla iki kez düzelttirilir.
+        for attempt in (1, 2, 3):
+            try:
+                # İlk cevap bozuk veya yarım geldiyse tekrarlar başka sunucuda denenir
+                llm = llm_reasoning if attempt == 1 else llm_reasoning.bind(extra_body=None, temperature=0.2)
+                result = validate_ai_response(question_obj, (prompt | llm | parser).invoke(inputs))
+            except OutputParserException:
+                if attempt == 3:
+                    raise
+                logger.warning(f"Q{q_id}: Deneme {attempt}, cevap JSON değil")
+                inputs["feedback"] = "ÖNCEKİ CEVABIN GEÇERLİ JSON DEĞİLDİ. Sadece istenen JSON nesnesini yaz."
+                continue
+            result = apply_calculation(result)
+            evidence = result.get("evidence")
+            result["sources"] = check_sources(
+                evidence.get("sources") or result.get("sources"), f'{result.get("suggested_value")} {evidence.get("proof")} {evidence.get("calculation")}'
+            ) if isinstance(evidence, dict) else []
+            problems = find_problems(q_txt, result)
+            if not problems:
+                break
+            logger.info(f"Q{q_id}: Deneme {attempt}, kontrolde sorun: {problems}")
+            inputs["feedback"] = "ÖNCEKİ CEVABINDA ŞU SORUNLAR VAR, DÜZELT:\n- " + "\n- ".join(problems)
+        if problems:
+            result["confidence_score"] = min(int(result.get("confidence_score") or 0), 50)
         
         # Apply unit conversion if needed
         if result.get("suggested_value"):
@@ -347,432 +368,245 @@ def solve_question_autofill(question_obj, manual_urls=None, use_crawl=True, craw
             "elapsed_time": elapsed_time
         }
 
-# --- INITIALIZATION ---
-if "messages" not in st.session_state: st.session_state.messages = []
-if "target_urls" not in st.session_state: 
-    st.session_state.target_urls = []  # Boş başlat - kullanıcı manuel ekleyecek
-if "form_data" not in st.session_state: st.session_state.form_data = {} # To store filled values
-if "form_questions" not in st.session_state: st.session_state.form_questions = []
-# Crawl settings
-if "use_crawl" not in st.session_state: st.session_state.use_crawl = False  # Varsayılan: sadece ana sayfa
-if "crawl_depth" not in st.session_state: st.session_state.crawl_depth = 2
-if "crawl_limit" not in st.session_state: st.session_state.crawl_limit = 10
+# --- OTURUM ---
+for key, default in {
+    "target_urls": [], "processed_files": [], "form_questions": [], "form_meta": {},
+    "form_data": {}, "fill_run": 0, "export_data": None,
+}.items():
+    if key not in st.session_state:
+        st.session_state[key] = default
 
-# --- SIDEBAR ---
+
+def esc(value) -> str:
+    # Model bazen binlikleri dar boşlukla yazıyor: "25 600" -> "25.600"
+    return html.escape(re.sub(r"(?<=\d)[\u202f\u00a0](?=\d{3}(?!\d))", ".", str(value or "")))
+
+
+def saniye(value) -> str:
+    return f"{value:.1f}".replace(".", ",") + " sn"
+
+
+def fill_form(questions: List[Dict]) -> None:
+    """Soruları paralel çözer, sonuçları session_state.form_data içine yazar."""
+    results = {}
+    total = len(questions)
+    progress = st.progress(0.0, f"Sorular cevaplanıyor (0 / {total})")
+    ctx = get_script_run_ctx() if get_script_run_ctx else None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=AppConfig.MAX_PARALLEL_WORKERS) as executor:
+        futures = {
+            executor.submit(solve_question_autofill_wrapper, ctx, q, st.session_state.target_urls, False, 1, 10): str(q["questionId"])
+            for q in questions
+        }
+        for done, future in enumerate(concurrent.futures.as_completed(futures), start=1):
+            qid = futures[future]
+            try:
+                res = future.result()
+                results[qid] = {
+                    "value": res.get("suggested_value") or "",
+                    "selected_id": res.get("selected_id"),
+                    "selected_ids": res.get("selected_ids") or [],
+                    "confidence": int(res.get("confidence_score") or 0),
+                    "evidence": res.get("evidence", res.get("evidence_summary", "")),
+                    "sources": res.get("sources", []),
+                    "elapsed_time": res.get("elapsed_time", 0),
+                }
+            except Exception as e:
+                logger.error(f"Q{qid}: {e}")
+                results[qid] = {"value": "", "selected_id": None, "selected_ids": [], "confidence": 0,
+                                "evidence": f"Hata: {e}", "sources": [], "elapsed_time": 0}
+            progress.progress(done / total, f"Sorular cevaplanıyor ({done} / {total})")
+
+    st.session_state.form_data = results
+    st.session_state.fill_run += 1
+    st.session_state.export_data = None
+
+
+def answer_widget(q: Dict, ai: Dict, key: str):
+    """Soru tipine göre alanı çizer ve kullanıcının son cevabını döndürür."""
+    options = q.get("answers", [])
+    labels = [o["answerDescription"] for o in options]
+    ids = [str(o["answerId"]) for o in options]
+
+    if q["questionType"] == "singleChoice":
+        index = ids.index(str(ai.get("selected_id"))) if str(ai.get("selected_id")) in ids else None
+        return st.radio("Cevap", labels, index=index, key=key, label_visibility="collapsed")
+
+    if q["questionType"] == "multiChoice":
+        chosen = [labels[ids.index(str(i))] for i in ai.get("selected_ids", []) if str(i) in ids]
+        return [label for i, label in enumerate(labels)
+                if st.checkbox(label, value=label in chosen, key=f"{key}_{i}")]
+
+    return st.text_area("Cevap", value=str(ai.get("value") or ""), key=key, height=80, label_visibility="collapsed")
+
+
+def source_clip(src: Dict) -> None:
+    """Kaynağın adını ve belgedeki yerini, kullanılan kısım sarı olacak şekilde gösterir."""
+    page = f', sayfa {src["page"]}' if src.get("page") else ""
+    parts = [f'<p class="dosya">{esc(src["file"])}{page}</p>']
+    if src.get("image"):
+        data = base64.b64encode(src["image"]).decode()
+        parts.append(f'<img class="kesit" alt="{esc(src["quote"])}" src="data:image/png;base64,{data}">')
+    for table in src.get("tables", []):
+        head = "".join(f"<th>{esc(c)}</th>" for c in table["header"])
+        body = "".join(f'<tr class="{"secili" if hit else ""}">' + "".join(f"<td>{esc(sayi(c))}</td>" for c in cells) + "</tr>"
+                       for _, cells, hit in table["rows"])
+        parts.append(f'<table class="kesit"><tr>{head}</tr>{body}</table>')
+    if src.get("text"):
+        before, hit, after = src["text"]
+        parts.append(f'<p class="kesit metin">{esc(before)}<mark>{esc(hit)}</mark>{esc(after)}</p>')
+    if not src["found"]:
+        parts.append(f'<p class="kontrol">Bu alıntı belgede bulunamadı: {esc(src["quote"])}</p>')
+    st.markdown(f'<div class="kaynak">{"".join(parts)}</div>', unsafe_allow_html=True)
+
+
+def sayi(cell: str) -> str:
+    """Tablodaki tam sayıları Türkçe binlik ayırıcıyla yazar."""
+    return f"{int(cell):,}".replace(",", ".") if cell.isdigit() else cell
+
+
+def merge_table_rows(sources: List[Dict]) -> List[Dict]:
+    """Aynı dosyanın aynı tablosundan gelen satırları, tablodaki sırasıyla tek tabloda toplar."""
+    merged, tables = [], {}
+    for src in sources:
+        if not src.get("tables"):
+            merged.append(src)
+            continue
+        for table in src["tables"]:
+            key = (src["file"], tuple(table["header"]))
+            if key not in tables:
+                tables[key] = {}
+                merged.append({"file": src["file"], "quote": src["quote"], "found": True, "key": key})
+            for order, cells, hit in table["rows"]:
+                seen = tables[key].get(order, (cells, False))[1]
+                tables[key][order] = (cells, hit or seen)
+    for src in merged:
+        if "key" in src:
+            rows = [(order, *tables[src["key"]][order]) for order in sorted(tables[src["key"]])]
+            src["tables"] = [{"header": list(src.pop("key")[1]), "rows": rows}]
+    return merged
+
+
+def needs_check(ai: Dict) -> bool:
+    return ai["confidence"] < AppConfig.HIGH_CONFIDENCE_THRESHOLD or not ai["sources"] or not all(s["found"] for s in ai["sources"])
+
+
+def evidence_block(ai: Dict) -> None:
+    """Belgedeki kanıt, kısa gerekçe ve güven puanı."""
+    evidence = ai.get("evidence", "")
+    reason = evidence.get("proof", "") if isinstance(evidence, dict) else evidence
+    formula = evidence.get("calculation") if isinstance(evidence, dict) else ""
+    hesap = f'<p class="hesap">{esc(formula)}</p>' if formula else ""
+    for src in merge_table_rows(ai["sources"]):
+        source_clip(src)
+    if not ai["sources"]:
+        st.markdown('<div class="kaynak"><p class="kontrol">Kaynak yok, elle doldurun</p></div>', unsafe_allow_html=True)
+    elif needs_check(ai):
+        st.markdown('<div class="kaynak"><p class="kontrol">Otomatik kontrolden geçmedi, elle bakın</p></div>', unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="kaynak">{hesap}<p class="neden">{esc(reason)}</p>'
+        f'<p class="guven">Güven {ai["confidence"]}/100, {saniye(ai["elapsed_time"])}</p></div>',
+        unsafe_allow_html=True)
+
+
+# --- KENAR ÇUBUĞU: KAYNAKLAR ---
 with st.sidebar:
-    st.markdown(f"""
-        <div style="text-align: center; margin-bottom: 20px;">
-            <div style="font-size: 3rem; color: #FF5100;">🏢</div>
-            <h2 style="color: white; margin: 0;">KKB</h2>
-            <small style="color: #64748B; letter-spacing: 2px;">GREENDEKS</small>
-        </div>
-    """, unsafe_allow_html=True)
-    
-    st.caption("1. ADIM: KAYNAK YÜKLE")
-    files = st.file_uploader("Rapor Yükle", accept_multiple_files=True, label_visibility="collapsed")
-    if files:
-        if st.button("Kaynağı İşle", type="primary"):
-            with st.status("İndeksleniyor...", expanded=True) as s:
-                path = os.path.join(os.getcwd(), "data", "inputs")
-                os.makedirs(path, exist_ok=True)
-                saved = []
-                for f in files:
-                    p = os.path.join(path, f.name)
-                    with open(p, "wb") as w: w.write(f.getbuffer())
-                    saved.append(p)
-                ingest_files(saved)
-                s.update(label="Hazır", state="complete")
-    
-    st.markdown("---")
-    with st.expander("🌐 Web Tarama Ayarları"):
-        u = st.text_input("URL Ekle")
-        if st.button("Ekle"): 
-            st.session_state.target_urls.append(u)
-            st.success("Eklendi")
-        
-        st.markdown("**Tarama Modu:**")
-        st.session_state.use_crawl = st.checkbox(
-            "🕷️ Alt sayfaları da tara (Crawl Mode)",
-            value=False,  # Varsayılan: KAPALI - sadece verilen URL'i tara
-            help="Aktif olduğunda, ana URL'deki tüm bağlantıları takip ederek alt sayfaları da tarar."
-        )
-        
-        if st.session_state.use_crawl:
-            st.session_state.crawl_depth = st.slider(
-                "Tarama Derinliği",
-                min_value=1,
-                max_value=5,
-                value=st.session_state.crawl_depth,
-                help="Kaç seviye link takip edilecek (1 = sadece ana sayfadaki linkler)"
-            )
-            st.session_state.crawl_limit = st.slider(
-                "Maksimum Sayfa Sayısı",
-                min_value=5,
-                max_value=50,
-                value=st.session_state.crawl_limit,
-                help="Taranacak maksimum sayfa sayısı"
-            )
+    st.markdown('<p class="marka">FinSage</p><p class="soluk">Şirket belgelerinden form doldurur</p>', unsafe_allow_html=True)
 
-# --- MAIN ---
-st.markdown("""
-<div style="margin-bottom: 20px;">
-    <h1 style="color: white; border-left: 5px solid #FF5100; padding-left: 15px;">KKB Greendeks AI</h1>
-</div>
-""", unsafe_allow_html=True)
+    st.markdown('<p class="alt-baslik">Belgeler</p>', unsafe_allow_html=True)
+    files = st.file_uploader("Belgeler", accept_multiple_files=True, label_visibility="collapsed")
+    if files and st.button("Belgeleri oku", type="primary", width="stretch"):
+        with st.spinner("Belgeler okunuyor"):
+            folder = os.path.join(os.getcwd(), "data", "inputs")
+            os.makedirs(folder, exist_ok=True)
+            paths = []
+            for f in files:
+                path = os.path.join(folder, os.path.basename(f.name))
+                with open(path, "wb") as out:
+                    out.write(f.getbuffer())
+                paths.append(path)
+            ingest_files(paths)
+            # Ajanlar önbellekte eski belgelerle kalmasın
+            get_data_agent.clear()
+            get_doc_agent.clear()
+            st.session_state.processed_files = [os.path.basename(p) for p in paths]
+    for name in st.session_state.processed_files:
+        kind = "tablo olarak okundu" if name in STRUCTURED_STORE else "metin olarak okundu"
+        st.markdown(f'<p class="satir">{esc(name)}<br><span>{kind}</span></p>', unsafe_allow_html=True)
 
-tab1, tab2 = st.tabs(["📝 Akıllı Form (Autofill)", "💬 Serbest Sohbet"])
+    st.markdown('<p class="alt-baslik">Web sayfaları</p>', unsafe_allow_html=True)
+    with st.form("url_form", clear_on_submit=True):
+        url = st.text_input("Adres", placeholder="https://", label_visibility="collapsed")
+        if st.form_submit_button("Adres ekle", width="stretch"):
+            if url.startswith(("http://", "https://")) and url not in st.session_state.target_urls:
+                st.session_state.target_urls.append(url)
+            elif not url.startswith(("http://", "https://")):
+                st.warning("Adres http:// veya https:// ile başlamalı.")
+    for url in st.session_state.target_urls:
+        st.markdown(f'<p class="satir">{esc(url)}<br><span>belgeler yetmezse bakılır</span></p>', unsafe_allow_html=True)
 
-# TAB 1: FORM ENGINE
-with tab1:
-    st.markdown("### 2. ADIM: SORU SETİ YÜKLE & DOLDUR")
-    
-    uploaded_json = st.file_uploader("Soru Seti JSON Dosyası", type="json")
-    
-    # Load JSON Logic
-    if uploaded_json:
-        data = json.load(uploaded_json)
-        questions = data.get("questions", [])
-        
-        # Eğer yeni bir dosya ise state'i sıfırla veya güncelle
-        if st.session_state.form_questions != questions:
-            st.session_state.form_questions = questions
-            st.session_state.form_data = {} # Reset answers
-
-    # "ANALİZ ET" BUTONU
-    if st.session_state.form_questions:
-        if st.button("✨ Yapay Zeka ile Formu Doldur", type="primary"):
-            logger.info(f"Starting autofill for {len(st.session_state.form_questions)} questions")
-            prog_bar = st.progress(0, "Analiz Başlıyor...")
-            
-            # PARALLEL PROCESSING
-            total_questions = len(st.session_state.form_questions)
-            completed_count = 0
-            
-            # Get current Streamlit context to pass to threads
-            ctx = get_script_run_ctx() if get_script_run_ctx else None
-            
-            with concurrent.futures.ThreadPoolExecutor(max_workers=AppConfig.MAX_PARALLEL_WORKERS) as executor:
-                # Submit all tasks with context
-                future_to_qid = {
-                    executor.submit(
-                        solve_question_autofill_wrapper,
-                        ctx,  # Pass context to wrapper
-                        q,
-                        st.session_state.target_urls,
-                        st.session_state.use_crawl,
-                        st.session_state.crawl_depth,
-                        st.session_state.crawl_limit
-                    ): q["questionId"]
-                    for q in st.session_state.form_questions
-                }
-
-
-                
-                # Process as they complete
-                for future in concurrent.futures.as_completed(future_to_qid):
-                    qid = future_to_qid[future]
-                    try:
-                        ai_res = future.result(timeout=AppConfig.AGENT_TIMEOUT_SECONDS)
-                        # STATE'E KAYDET - Handle both old and new evidence formats
-                        evidence_data = ai_res.get("evidence", ai_res.get("evidence_summary", {}))
-                        # QID'yi string olarak kaydet (tutarlılık için)
-                        qid_str = str(qid)
-                        st.session_state.form_data[qid_str] = {
-                            "value": ai_res.get("suggested_value", ""),
-                            "selected_id": ai_res.get("selected_id"),
-                            "selected_ids": ai_res.get("selected_ids", []),
-                            "confidence": ai_res.get("confidence_score"),
-                            "evidence": evidence_data,  # Can be dict or string
-                            "elapsed_time": ai_res.get("elapsed_time", 0)
-                        }
-                        # DEBUG: Kayıt edildiğini doğrula
-                        saved_val = st.session_state.form_data[qid_str].get("value", "")
-                        logger.info(f"Q{qid}: Saved to form_data - value='{str(saved_val)[:30]}', conf={ai_res.get('confidence_score')}%")
-                    except concurrent.futures.TimeoutError:
-                        logger.error(f"Q{qid}: Timeout after {AppConfig.AGENT_TIMEOUT_SECONDS}s")
-                        st.session_state.form_data[qid] = {
-                            "value": "", "selected_id": None, "selected_ids": [],
-                            "confidence": 0, 
-                            "evidence": {"answer": "", "proof": "Zaman aşımı", "reference": ""}, 
-                            "elapsed_time": AppConfig.AGENT_TIMEOUT_SECONDS
-                        }
-                    except Exception as e:
-                        logger.error(f"Q{qid}: Processing error: {e}")
-                        st.session_state.form_data[qid] = {
-                            "value": "", "selected_id": None, "selected_ids": [],
-                            "confidence": 0, 
-                            "evidence": {"answer": "", "proof": f"Hata: {str(e)}", "reference": ""}, 
-                            "elapsed_time": 0
-                        }
-                    
-                    completed_count += 1
-                    prog_bar.progress(completed_count / total_questions, f"Analiz ediliyor... ({completed_count}/{total_questions})")
-            
-            prog_bar.empty()
-            
-            # Calculate timing statistics
-            all_times = [data.get("elapsed_time", 0) for data in st.session_state.form_data.values()]
-            if all_times:
-                total_time = sum(all_times)
-                avg_time = total_time / len(all_times)
-                max_time = max(all_times)
-                min_time = min(all_times)
-                
-                # Format times
-                total_str = f"{total_time:.1f}s" if total_time < 60 else f"{int(total_time//60)}m {int(total_time%60)}s"
-                avg_str = f"{avg_time:.1f}s"
-                max_str = f"{max_time:.1f}s"
-                min_str = f"{min_time:.1f}s"
-                
-                st.success(f"""
-                ✅ **Analiz Tamamlandı!**
-                
-                📊 **Performans İstatistikleri:**
-                - Toplam Süre: {total_str}
-                - Ortalama: {avg_str}/soru
-                - En Hızlı: {min_str} | En Yavaş: {max_str}
-                """)
-            else:
-                st.success("✅ Analiz Tamamlandı! Form dolduruluyor...")
-            
-            # Performance summary log
-            all_times = [st.session_state.form_data[str(q["questionId"])].get("elapsed_time", 0) 
-                        for q in st.session_state.form_questions 
-                        if str(q["questionId"]) in st.session_state.form_data]
-            
-            if all_times:
-                avg_time = sum(all_times) / len(all_times)
-                total_time = sum(all_times)
-                logger.info("="*60)
-                logger.info("📊 SORU CEVAPLAMA PERFORMANS RAPORU")
-                logger.info("="*60)
-                logger.info(f"  Toplam Soru: {len(all_times)}")
-                logger.info(f"  Toplam Süre: {total_time:.1f}s")
-                logger.info(f"  Ortalama Süre/Soru: {avg_time:.1f}s")
-                logger.info(f"  En Hızlı: {min(all_times):.1f}s")
-                logger.info(f"  En Yavaş: {max(all_times):.1f}s")
-                logger.info("="*60)
-            
-            # Immediately rerun to show filled form
-            st.rerun()
-
-
-    # FORM RENDER (Google Forms Style)
-    if st.session_state.form_questions:
-        st.markdown("---")
-        
-        # Generate unique form key based on whether we have AI data
-        has_ai_data = len(st.session_state.form_data) > 0
-        form_suffix = "_filled" if has_ai_data else "_empty"
-        
-        with st.form(f"audit_form{form_suffix}"):
-            for q in st.session_state.form_questions:
-                qid = q["questionId"]
-                label = f"{qid}. {q['questionDescription']}"
-                qtype = q["questionType"]
-                
-                # Get current AI value - QID'yi string olarak al
-                qid_str = str(qid)
-                ai_data = st.session_state.form_data.get(qid_str, {})
-                current_val = ai_data.get("value", "") or ""  # None'ı boş string'e çevir
-                confidence = ai_data.get("confidence", 0)
-                evidence = ai_data.get("evidence", "")
-                sel_id = ai_data.get("selected_id", None)
-                
-                st.markdown(f'<div class="question-card">', unsafe_allow_html=True)
-                st.markdown(f"**{label}**")
-                
-                # WIDGET SEÇİMİ - Unique key with suffix
-                widget_key = f"wdg_{qid}{form_suffix}"
-                
-                if qtype == "singleChoice":
-                    options = q.get("answers", [])
-                    opt_labels = [o["answerDescription"] for o in options]
-                    opt_ids = [o["answerId"] for o in options]
-                    
-                    # Index bul - Güvenli validasyon
-                    idx = 0
-                    
-                    # Önce selected_id ile eşleştirmeyi dene
-                    if sel_id is not None:
-                        try:
-                            # sel_id'nin opt_ids listesinde olup olmadığını kontrol et
-                            if sel_id in opt_ids:
-                                idx = opt_ids.index(sel_id)
-                            else:
-                                # sel_id bulunamadıysa, metin eşleştirmesi dene
-                                if current_val:
-                                    current_val_lower = str(current_val).lower().strip()
-                                    for i, label in enumerate(opt_labels):
-                                        if label.lower().strip() == current_val_lower:
-                                            idx = i
-                                            break
-                        except (ValueError, IndexError, TypeError) as e:
-                            print(f"Warning: Error matching option for question {qid}: {e}")
-                            idx = 0
-                    # Eğer sel_id yoksa ama current_val varsa, sadece metin eşleştirmesi yap
-                    elif current_val:
-                        try:
-                            current_val_lower = str(current_val).lower().strip()
-                            for i, label in enumerate(opt_labels):
-                                if label.lower().strip() == current_val_lower:
-                                    idx = i
-                                    break
-                        except (TypeError, AttributeError) as e:
-                            print(f"Warning: Error matching text for question {qid}: {e}")
-                            idx = 0
-                    
-                    # Son güvenlik kontrolü: Index sınırlarını kontrol et
-                    if not (0 <= idx < len(opt_labels)):
-                        print(f"Warning: Invalid index {idx} for question {qid} with {len(opt_labels)} options. Resetting to 0.")
-                        idx = 0
-                    
-                    st.radio("Cevabınız:", opt_labels, index=idx, key=widget_key)
-                
-                elif qtype == "multiChoice":
-                    options = q.get("answers", [])
-                    opt_labels = [o["answerDescription"] for o in options]
-                    opt_ids = [o["answerId"] for o in options]
-                    
-                    # Get AI-selected IDs and find matching labels - Güvenli validasyon
-                    sel_ids = ai_data.get("selected_ids", [])
-                    default_selections = []
-                    
-                    if sel_ids and isinstance(sel_ids, list):
-                        for sel_id in sel_ids:
-                            try:
-                                if sel_id in opt_ids:
-                                    idx = opt_ids.index(sel_id)
-                                    # Index sınırlarını kontrol et
-                                    if 0 <= idx < len(opt_labels):
-                                        default_selections.append(opt_labels[idx])
-                            except (ValueError, IndexError) as e:
-                                # Geçersiz ID'leri atla
-                                print(f"Warning: Invalid option ID {sel_id} for question {qid}: {e}")
-                                continue
-                    
-                    st.multiselect("Seçimleriniz:", opt_labels, default=default_selections, key=widget_key)
-                
-                else: # openText, numeric
-                    text_value = str(current_val) if current_val else ""
-                    st.text_area("Yanıt:", value=text_value, key=widget_key, height=150)
-                
-                # AI KANIT KUTUSU
-                if evidence:
-                    elapsed = ai_data.get("elapsed_time", 0)
-                    elapsed_str = f"{elapsed:.1f}s" if elapsed < 60 else f"{int(elapsed//60)}m {int(elapsed%60)}s"
-                    
-                    # Confidence-based color coding
-                    if int(confidence or 0) >= AppConfig.HIGH_CONFIDENCE_THRESHOLD:
-                        color = "#4ade80"  # Green
-                        icon = "✅"
-                    elif int(confidence or 0) >= AppConfig.MEDIUM_CONFIDENCE_THRESHOLD:
-                        color = "#fbbf24"  # Yellow
-                        icon = "⚠️"
-                    else:
-                        color = "#f87171"  # Red
-                        icon = "❌"
-                    
-                    # Format evidence - handle both structured (dict) and old (string) formats
-                    if isinstance(evidence, dict):
-                        # New structured format
-                        answer_text = evidence.get("answer", "")
-                        proof_text = evidence.get("proof", "")
-                        reference_text = evidence.get("reference", "")
-                        
-                        evidence_html = f"""
-                        <div class="evidence-box" style="border-left: 3px solid {color};">
-                            <strong>{icon} AI Önerisi ({confidence}% Güven) • ⏱️ {elapsed_str}</strong><br><br>
-                            <div style="margin-bottom: 8px;">
-                                <strong style="color: #60a5fa;">📌 Cevap:</strong><br>
-                                <span style="margin-left: 10px;">{answer_text}</span>
-                            </div>
-                            <div style="margin-bottom: 8px;">
-                                <strong style="color: #a78bfa;">🔍 Kanıt:</strong><br>
-                                <span style="margin-left: 10px;">{proof_text}</span>
-                            </div>
-                            <div>
-                                <strong style="color: #fbbf24;">📚 Kaynak:</strong><br>
-                                <span style="margin-left: 10px;">{reference_text}</span>
-                            </div>
-                        </div>
-                        """
-                    else:
-                        # Old string format (backward compatibility)
-                        evidence_html = f"""
-                        <div class="evidence-box" style="border-left: 3px solid {color};">
-                            <strong>{icon} AI Önerisi ({confidence}% Güven) • ⏱️ {elapsed_str}</strong><br>
-                            {evidence}
-                        </div>
-                        """
-                    
-                    st.markdown(evidence_html, unsafe_allow_html=True)
-
-
-                st.markdown('</div>', unsafe_allow_html=True)
-            
-            # SUBMIT
-            submitted = st.form_submit_button("✅ Formu Onayla ve Kaydet")
-            if submitted:
-                logger.info("Form submitted by user")
-                
-                # Prepare export data
-                export_data = {
-                    "formId": data.get("formId", "unknown"),
-                    "submittedAt": datetime.now().isoformat(),
-                    "totalQuestions": len(st.session_state.form_questions),
-                    "answers": []
-                }
-                
-                for q in st.session_state.form_questions:
-                    qid = q["questionId"]
-                    widget_key = f"wdg_{qid}"
-                    
-                    # Get user's final answer from widget
-                    user_answer = st.session_state.get(widget_key)
-                    ai_suggestion = st.session_state.form_data.get(qid, {})
-                    
-                    export_data["answers"].append({
-                        "questionId": qid,
-                        "questionText": q["questionDescription"],
-                        "questionType": q["questionType"],
-                        "userAnswer": user_answer,
-                        "aiSuggestion": {
-                            "value": ai_suggestion.get("value"),
-                            "confidence": ai_suggestion.get("confidence"),
-                            "evidence": ai_suggestion.get("evidence"),
-                            "processingTime": ai_suggestion.get("elapsed_time")
-                        }
-                    })
-                
-                # Store export data in session state
-                st.session_state.export_data = export_data
-                st.session_state.form_submitted = True
-                
-                st.balloons()
-                st.success("✅ Form başarıyla kaydedildi! Aşağıdaki butona tıklayarak indirebilirsiniz.")
-                logger.info(f"Form exported with {len(export_data['answers'])} answers")
-        
-        # Download button OUTSIDE the form
-        if st.session_state.get("form_submitted", False) and "export_data" in st.session_state:
-            json_str = json.dumps(st.session_state.export_data, ensure_ascii=False, indent=2)
-            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-            
-            st.download_button(
-                label="📥 Cevapları İndir (JSON)",
-                data=json_str,
-                file_name=f"form_answers_{timestamp}.json",
-                mime="application/json",
-                type="primary"
-            )
-    else:
-        st.info("Lütfen sol taraftan veya yukarıdan bir Soru JSON dosyası yükleyin.")
-
-# TAB 2: CHAT (Fallback)
-with tab2:
-    for msg in st.session_state.messages:
-        with st.chat_message(msg["role"], avatar="👤" if msg['role']=='user' else "🏢"):
-            st.markdown(msg["content"])
-    if prompt := st.chat_input("..."):
-        st.session_state.messages.append({"role": "user", "content": prompt})
+# --- ANA EKRAN: FORM ---
+questions = st.session_state.form_questions
+if not questions:
+    st.title("Form seçin")
+    st.markdown('<p class="soluk">Doldurulacak soruların bulunduğu JSON dosyasını yükleyin.</p>', unsafe_allow_html=True)
+    uploaded = st.file_uploader("Soru dosyası", type="json", label_visibility="collapsed")
+    if uploaded:
+        meta = json.loads(uploaded.getvalue())
+        st.session_state.form_meta = meta
+        st.session_state.form_questions = meta.get("questions", [])
+        st.session_state.form_data = {}
         st.rerun()
+    st.stop()
+
+meta = st.session_state.form_meta
+filled = st.session_state.form_data
+left, right = st.columns([3, 1], vertical_alignment="bottom")
+with left:
+    st.title(meta.get("formTitle") or "Soru formu")
+    if filled:
+        low = sum(1 for a in filled.values() if needs_check(a))
+        note = f"{len(filled) - low} cevabın kaynağı belgede bulundu" + (f", {low} soruyu kontrol edin." if low else ".")
+    else:
+        note = f"{len(questions)} soru, henüz doldurulmadı."
+    st.markdown(f'<p class="soluk">{note}</p>', unsafe_allow_html=True)
+with right:
+    start = st.button("Yeniden doldur" if filled else "Formu doldur", type="secondary" if filled else "primary", width="stretch")
+if start:
+    fill_form(questions)
+    st.rerun()
+
+with st.form(f"form_{st.session_state.fill_run}"):
+    final_answers = {}
+    for number, q in enumerate(questions, start=1):
+        qid = str(q["questionId"])
+        ai = filled.get(qid, {})
+        st.markdown('<hr class="ayrac">', unsafe_allow_html=True)
+        answer_col, source_col = st.columns([2, 3], gap="medium")
+        with answer_col:
+            st.markdown(f'<p class="soru">{number}. {esc(q["questionDescription"])}</p>', unsafe_allow_html=True)
+            final_answers[qid] = answer_widget(q, ai, f"w_{st.session_state.fill_run}_{qid}")
+        with source_col:
+            if ai:
+                evidence_block(ai)
+    st.markdown('<hr class="ayrac">', unsafe_allow_html=True)
+    if st.form_submit_button("Onayla ve kaydet", type="primary"):
+        st.session_state.export_data = {
+            "formId": meta.get("formId", "unknown"),
+            "submittedAt": datetime.now().isoformat(),
+            "totalQuestions": len(questions),
+            "answers": [{
+                "questionId": q["questionId"],
+                "questionText": q["questionDescription"],
+                "questionType": q["questionType"],
+                "userAnswer": final_answers[str(q["questionId"])],
+                "aiSuggestion": {k: v for k, v in filled.get(str(q["questionId"]), {}).items() if k != "sources"},
+            } for q in questions],
+        }
+
+if st.session_state.export_data:
+    st.download_button(
+        "Cevapları indir (JSON)",
+        data=json.dumps(st.session_state.export_data, ensure_ascii=False, indent=2),
+        file_name=f"form_cevaplari_{datetime.now():%Y%m%d_%H%M}.json",
+        mime="application/json")

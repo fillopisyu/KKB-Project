@@ -1,0 +1,55 @@
+{
+  "formId": "ornek-su-formu",
+  "formTitle": "2025 su ve çevre bilgi formu",
+  "questions": [
+    {
+      "questionId": 1,
+      "questionDescription": "Rapordaki 2025 toplam su tüketimi, aylık tüketim kayıtlarıyla aynı mı? Değilse fark kaç m³?",
+      "questionType": "openText",
+      "answers": []
+    },
+    {
+      "questionId": 2,
+      "questionDescription": "Ton kumaş başına su tüketimi hangi ayda belirgin şekilde artmış ve o ay ton başına kaç m³ olmuş?",
+      "questionType": "openText",
+      "answers": []
+    },
+    {
+      "questionId": 3,
+      "questionDescription": "2025'te bir ton kumaş üretmek için toplam kaç kg CO2e salınmış? (Kapsam 1 ve Kapsam 2 birlikte)",
+      "questionType": "openText",
+      "answers": []
+    },
+    {
+      "questionId": 4,
+      "questionDescription": "Tesisin ISO 14001 belgesi 2027 yılının tamamını kapsıyor mu?",
+      "questionType": "singleChoice",
+      "answers": [
+        {
+          "answerId": 1,
+          "answerDescription": "Evet"
+        },
+        {
+          "answerId": 2,
+          "answerDescription": "Hayır"
+        },
+        {
+          "answerId": 3,
+          "answerDescription": "Tesisin belgesi yok"
+        }
+      ]
+    },
+    {
+      "questionId": 5,
+      "questionDescription": "2030 hedefine ulaşmak için geri kazanılan suyun toplam tüketimdeki payı 2025'e göre kaç puan artmalı?",
+      "questionType": "openText",
+      "answers": []
+    },
+    {
+      "questionId": 6,
+      "questionDescription": "Tesiste 2025 yılında kaç ton tehlikeli atık oluştu?",
+      "questionType": "openText",
+      "answers": []
+    }
+  ]
+}

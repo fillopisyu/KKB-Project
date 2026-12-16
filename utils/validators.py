@@ -71,6 +71,10 @@ def should_use_web_scraper(doc_res: str, data_res: str, question: str = "") -> b
     - Hiç cevap yok
     - Tamamen belirsiz
     
+    ÇOK PARÇALI SORULAR:
+    Soru birden fazla bilgi gerektiriyorsa ve bunlardan biri (örneğin bir hedef değer) iki cevapta da yoksa skor 60'ın ALTINDA olmalı.
+    İki ajanın bilgileri birbirini tamamlıyorsa bunu eksiklik sayma.
+    
     CEVAP FORMATI (JSON):
     SADECE tek bir JSON objesi dön, array değil! confidence_score mutlaka SAYI olmalı (fifty, seksen gibi kelime KULLANMA!)
     

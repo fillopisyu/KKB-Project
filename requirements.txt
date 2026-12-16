@@ -18,3 +18,7 @@ opentelemetry-api
 opentelemetry-sdk
 opentelemetry-exporter-otlp
 duckduckgo-search
+pypdfium2
+requests
+beautifulsoup4
+markdownify
