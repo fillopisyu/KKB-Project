@@ -12,6 +12,16 @@ Kredi Kayıt Bürosu (KKB) Hackathon'u için geliştirildi.
 
 FinSage, sürdürülebilirlik ve ESG anketlerini otomatik olarak dolduran gelişmiş bir yapay zeka sistemidir. Excel/CSV verileri, PDF raporları ve web sayfaları gibi birden fazla kaynaktan bilgi çıkarır. Paralel işleme ve yüksek doğruluk için çoklu ajan mimarisi ile inşa edilmiştir.
 
+![Doldurulmuş form: solda cevap, sağda belgede işaretlenmiş kaynağı ve hesabı](docs/ekran.jpg)
+
+*Ekrandaki şirket ve belgeler kurgusaldır, `ornek-veri/` klasöründen gelir.*
+
+### Yarışmadan sonra eklenenler (Aralık 2026)
+- **Kaynak işaretleme**: Cevabın dayandığı cümle PDF'te, satır ise tabloda bulunur ve sarıyla gösterilir. Belgede bulunamayan alıntı ekranda belirtilir.
+- **Hesabı kod yapar**: Model yalnızca formülü yazar, sonucu kod hesaplar ve cevaba yerleştirir.
+- **Cevap denetimi**: Kaynak eksikse, sayı formülle tutmuyorsa veya birim çevrimi unutulmuşsa cevap düzeltilmek üzere modele geri gönderilir.
+- **Yeni arayüz ve örnek veri**: Belgeleri karşılaştırmayı gerektiren 6 soruluk hazır bir örnek.
+
 ---
 
 ## Öne Çıkan Özellikler
@@ -28,6 +38,7 @@ FinSage, sürdürülebilirlik ve ESG anketlerini otomatik olarak dolduran geliş
 - **Otomatik Birim Dönüşümü**: Akıllı dönüşüm (MWh→kWh, ton→kg, m³→litre, GJ→kWh)
 - **Çoklu Seçim Desteği**: Tek seçimli, çoklu seçimli ve açık metin sorularını işler
 - **Kaynak Atıfları**: Her zaman dosya adları ve sayfa numaraları ile kaynakları gösterir
+- **Cevap Doğrulama**: Alıntılar asıl belgede aranır, hesaplar kodla yapılır
 - **Yedek Mekanizmalar**: Yerel veri yetersiz olduğunda web yedekli çok katmanlı arama
 
 ---
@@ -45,16 +56,19 @@ finsage/
 │   ├── __init__.py
 │   ├── data_agent.py              # Excel/CSV yapılandırılmış veri analizcisi
 │   ├── doc_agent.py               # PDF doküman RAG ajanı (LangChain)
-│   ├── web_scraper.py             # Firecrawl + ChromaDB önbellek ile web tarama
+│   ├── web_scraper_trafilatura.py # Uygulamanın kullandığı web modülü (ChromaDB önbellekli)
+│   ├── web_scraper.py             # Firecrawl ile tarama (alternatif)
 │   ├── web_scraper_bs4.py         # BeautifulSoup4 yedek tarayıcı
 │   ├── web_scraper_playwright.py  # Playwright yedek tarayıcı
-│   ├── web_scraper_trafilatura.py # Trafilatura yedek tarayıcı
 │   └── evaluator.py               # Cevap güven değerlendirme mantığı
 │
 ├── core/                          # Çekirdek Konfigürasyon ve Yardımcılar
 │   ├── __init__.py
 │   ├── config.py                  # LLM, embedding modelleri ve uygulama ayarları
 │   ├── logger.py                  # Merkezi loglama kurulumu
+│   ├── source_check.py            # Alıntıyı belgede bulur ve işaretler
+│   ├── calculation.py             # Modelin yazdığı formülü hesaplar
+│   ├── answer_check.py            # Cevabı denetler, sorunları modele bildirir
 │   └── unit_converter.py          # Birim dönüşüm mantığı ve doğrulama
 │
 ├── ingestion/                     # Veri Alım Pipeline'ı
@@ -75,8 +89,11 @@ finsage/
 ├── tests/                         # Test Dosyaları
 │   └── ...                        # Çeşitli test scriptleri ve çıktıları
 │
+├── ornek-veri/                    # Kurgusal şirket belgeleri, örnek sorular ve web sayfası
+│
+├── baslat.bat                     # Windows'ta uygulamayı ve örnek web sayfasını açar
 ├── requirements.txt               # Python bağımlılıkları
-├── .env                          # Ortam değişkenleri (API anahtarları)
+├── .env.example                   # Ortam değişkenleri şablonu
 └── README.md                     # Bu dosya
 ```
 
@@ -87,7 +104,6 @@ finsage/
 - Dosya yükleme ve URL yönetimi
 - Soru seti yükleme (JSON)
 - Paralel soru işleme orkestrasyonu
-- Performans metrik takibi
 - Cevap sentezi ve gösterimi
 - Form gönderimi ve dışa aktarma
 
@@ -96,13 +112,13 @@ Her ajan belirli bir veri kaynağı için tasarlanmıştır:
 
 - **`data_agent.py`**: RAM'de HTML tabloları olarak saklanan yapılandırılmış verileri okur
 - **`doc_agent.py`**: ChromaDB vektör deposu kullanarak RAG tabanlı PDF doküman araması
-- **`web_scraper.py`**: Firecrawl API ve kalıcı önbellekleme ile web içerik çıkarımı
+- **`web_scraper_trafilatura.py`**: Verilen sayfaları okur, ChromaDB'de saklar ve soruyla ilgili bölümü bulur
 - **`evaluator.py`**: Kaynak kalitesine dayalı kural tabanlı güven skorlaması (0-100)
 
 #### **`ingestion/processor.py`** - Akıllı Dosya Yönlendirici
 - **LLM tabanlı karar verme**: Optimal işleme stratejisini belirlemek için dosya parçalarını analiz eder
 - Dosyaları şuraya yönlendirir: `STRUCTURED` (RAM), `VECTOR` (ChromaDB), veya `URL_LIST` (web linkleri)
-- Kaynak takibi ile tekrarlayan işlemleri önler
+- Aynı isimli dosya yeniden yüklenirse eski parçaları yenisiyle değiştirir
 - PDF, DOCX, Excel, CSV ve metin dosyalarını işler
 
 #### **`core/`** - Konfigürasyon Katmanı
@@ -119,7 +135,7 @@ Her ajan belirli bir veri kaynağı için tasarlanmıştır:
 ```mermaid
 graph TB
     subgraph "Kullanici Arayuzu"
-        UI[Streamlit UI - Koyu Tema]
+        UI[Streamlit UI]
         UPLOAD[Dosya Yukleme]
         URLS[Manuel URLler]
         JSON[Soru Seti JSON]
@@ -135,7 +151,7 @@ graph TB
     subgraph "Ajan Katmani"
         DATA[Veri Ajani - Excel/CSV]
         DOC[Dokuman Ajani - PDF RAG]
-        WEB[Web Tarayici - Firecrawl Onbellek]
+        WEB[Web Tarayici - ChromaDB Onbellek]
     end
     
     subgraph "Isleme Katmani"
@@ -326,17 +342,13 @@ flowchart TD
 
 #### 3. **Cevap Sentez Mantığı**
 
-`synthesize_strict_answer` fonksiyonu birden fazla ajandan gelen sonuçları birleştirir:
+`solve_question_autofill` fonksiyonu ajanlardan gelen sonuçları birleştirir:
 
-**Öncelik Kuralları:**
-1. **Doküman Ajanı** (en yüksek öncelik): Dahili şirket raporları en güvenilirdir
-2. **Veri Ajanı**: Excel/CSV'den yapılandırılmış veri
-3. **Web Ajanı** (en düşük öncelik): Harici web kaynakları yedek olarak kullanılır
-
-**Çatışma Çözümü:**
-- Kaynaklar anlaşmazsa, daha yüksek öncelikli kaynak kullanılır
-- Şeffaflık için tüm kaynaklar kanıt bölümünde gösterilir
-- Karşılaştırmadan önce birim dönüşümleri uygulanır
+1. Cevap birden fazla kaynağa dayanıyorsa bilgiler birleştirilir. Kaynaklar çelişiyorsa fark cevapta belirtilir.
+2. Model, kullandığı cümleleri ve tablo satırlarını birebir yazar. `core/source_check.py` bunları asıl belgede arar.
+3. Hesap gerekiyorsa model formülü yazar, sonucu `core/calculation.py` bulur.
+4. `core/answer_check.py` bir sorun bulursa cevap en fazla iki kez düzelttirilir. Sorun sürerse güven skoru düşürülür ve soru "elle bakın" notuyla gösterilir.
+5. Bilgi hiçbir kaynakta yoksa cevap "Belgelerde bulunamadı" olur.
 
 ---
 
@@ -357,7 +369,7 @@ flowchart LR
     
     subgraph "Isleme"
         LOADER[PyPDFLoader - UnstructuredWordDocumentLoader]
-        SPLITTER[Metin Bolme - Parca:1000 - Cakisma:200]
+        SPLITTER[Metin Bolme - Parca:1000 - Cakisma:100]
     end
     
     subgraph "Embedding"
@@ -420,7 +432,7 @@ flowchart TD
 **Temel RAG Konfigürasyonu:**
 - **Embedding Modeli**: `qwen3-embedding-8b` (4096 boyut)
 - **Arama Algoritması**: MMR (Maksimum Marjinal İlgililik) çeşitlilik için
-- **Parça Boyutu**: 1000 karakter, 200 karakter çakışma ile
+- **Parça Boyutu**: 1000 karakter, 100 karakter çakışma ile
 - **Getirme Sayısı**: 50 adaydan en ilgili 5 parça
 
 **Metadata Koruma:**
@@ -490,7 +502,7 @@ flowchart TD
     HASH --> CHECK{ChromaDB Kontrol - Koleksiyon: web_content}
     
     CHECK -->|Onbellek Var| CACHED[Onbellekteki Embeddinglari Getir]
-    CHECK -->|Onbellek Yok| SCRAPE[URL Tara - Firecrawl API]
+    CHECK -->|Onbellek Yok| SCRAPE[URL Tara - requests ve BeautifulSoup]
     
     CACHED --> SEARCH1[Benzerlik Aramasi - 100ms]
     SCRAPE --> CHUNK[Metni Parca - 1000 karakter]
@@ -521,40 +533,41 @@ flowchart TD
 
 ### Gereksinimler
 - Python 3.11+
-- KLOUDEKS API anahtarı (veya OpenAI-uyumlu endpoint)
-- Firecrawl API anahtarı (web tarama için)
+- OpenAI uyumlu bir API anahtarı (ör. [OpenRouter](https://openrouter.ai))
 
 ### Kurulum
 
 1. **Depoyu klonlayın**
 ```bash
-git clone <repo-url>
-cd finsage
+git clone https://github.com/fillopisyu/KKB-Project.git
+cd KKB-Project
 ```
 
-2. **Bağımlılıkları yükleyin**
+2. **Sanal ortamı kurun ve bağımlılıkları yükleyin**
 ```bash
+python -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
 3. **Ortamı yapılandırın**
 
-Bir `.env` dosyası oluşturun:
-```env
-# LLM & Embedding API
-MIA_API_KEY=kloudeks_api_anahtariniz
-MIA_BASE_URL=https://mia.csp.kloudeks.com/v1
-
-# Web Scraper API
-FIRECRAWL_API_KEY=firecrawl_api_anahtariniz
-```
+`.env.example` dosyasını `.env` adıyla kopyalayıp `MIA_API_KEY` satırına anahtarınızı yazın.
 
 4. **Uygulamayı çalıştırın**
+
+Windows'ta `baslat.bat` uygulamayı ve örnek web sayfasını birlikte açar. Elle açmak için:
 ```bash
 streamlit run app.py
 ```
 
-Uygulama `http://localhost:8501` adresinde açılacaktır
+Uygulama `http://localhost:8501` adresinde açılır.
+
+### Örnek veriyle deneyin
+
+1. `ornek-veri/` içindeki Excel ve PDF dosyasını yükleyip **Belgeleri oku**'ya basın.
+2. Web sayfası olarak `http://127.0.0.1:8600/` adresini ekleyin. `baslat.bat` kullanmadıysanız sayfayı `python -m http.server 8600 --directory ornek-veri/web` ile açın.
+3. `sorular.json` dosyasını seçip **Formu doldur**'a basın.
 
 ---
 
@@ -562,13 +575,10 @@ Uygulama `http://localhost:8501` adresinde açılacaktır
 
 ### 1. Veri Kaynaklarını Yükleyin
 
-**Kenar Çubuğu Seçenekleri:**
-- **Rapor Yükle**: PDF dokümanlar, Word dosyaları, Excel sayfaları, CSV dosyaları
+- **Belgeler**: PDF, Word, Excel ve CSV dosyalarını seçip **Belgeleri oku**'ya basın
   - PDF/DOCX → Vektör veritabanına (ChromaDB) işlenir
   - Excel/CSV → HTML tablolarına dönüştürülür ve RAM'de saklanır
-- **Web URL Ekle**: URL eklemek için "Web Tarama Ayarları"na tıklayın
-  - Bağlantılı sayfaları özyinelemeli taramak için "Tarama Modu"nu aktifleştirin
-  - Derinlik (1-5 seviye) ve sayfa limiti (5-50 sayfa) yapılandırın
+- **Web sayfaları**: Adresi yazıp **Adres ekle**'ye basın. Belgelerdeki bilgi yetmezse bu sayfalara bakılır
 
 ### 2. Soru Setini Yükleyin
 
@@ -599,38 +609,14 @@ Uygulama `http://localhost:8501` adresinde açılacaktır
 
 ### 3. Cevapları Oluşturun
 
-**"Yapay Zeka ile Formu Doldur"** butonuna tıklayın
+**Formu doldur** butonuna basın. Sorular paralel işlenir (5 worker) ve form, cevaplar ile kanıtları gösterilerek dolar.
 
-Sistem:
-1. Soruları paralel işler (5 worker)
-2. Canlı güncellemelerle gerçek zamanlı ilerleme gösterir
-3. ⏱Tamamlandıktan sonra performans metriklerini gösterir
-4. Formu AI üretimi cevaplar + kanıtlarla doldurur
+### 4. İnceleyin ve Kaydedin
 
-**Performans Gösterimi:**
-```
-SORU CEVAPLAMA PERFORMANS RAPORU
-⏱Gerçek Toplam Süre: 45.2s (butona basıştan itibaren)
-Toplam Soru: 25
-Soru Süreleri Toplamı: 3d 45s (225s)
-Ortalama Süre/Soru: 9.0s
-En Hızlı: 2.1s
-En Yavaş: 23.4s
-Paralel Kazanç: %397 daha hızlı
-```
-
-### 4. İnceleyin & Gönderin
-
-- Güven skorlarıyla (0-100) AI önerilerini inceleyin
-- Kanıt ve kaynak atıflarını kontrol edin
-- Gerekirse cevapları manuel olarak ayarlayın
-- **"Formu Onayla ve Kaydet"** butonuna tıklayın
-- Sonuçları JSON olarak indirin
-
-**Güven Göstergeleri:**
-- **70-100**: Yüksek güven (güvenilir kaynaklardan güçlü kanıt)
-- **40-69**: Orta güven (kısmi kanıt veya harici kaynaklar)
-- **0-39**: Düşük güven (zayıf veya çelişkili kanıt)
+- Sağ tarafta cevabın kaynağını, işaretli bölümü, hesabı ve güven skorunu (0-100) inceleyin
+- "Kaynak yok" veya "Otomatik kontrolden geçmedi" notu olan soruları elle kontrol edin
+- Gerekirse cevapları değiştirin
+- **Onayla ve kaydet**'e basıp sonucu JSON olarak indirin
 
 ---
 
@@ -661,33 +647,24 @@ class AppConfig:
 
 ### LLM Modelleri
 
-```python
-# Embedding Modeli (4096 boyut)
-embedding_model = OpenAIEmbeddings(
-    model="qwen3-embedding-8b",
-    openai_api_key=API_KEY,
-    openai_api_base=KLOUDEKS_BASE_URL
-)
+Modeller `.env` dosyasından ayarlanır:
 
-# Muhakeme LLM (120B parametreler)
-llm_reasoning = ChatOpenAI(
-    model="gpt-oss-120b",
-    openai_api_key=API_KEY,
-    openai_api_base=KLOUDEKS_BASE_URL,
-    temperature=0,      # Denetim için deterministik
-    max_tokens=4000     # Uzun form cevaplar
-)
-```
-
-### Web Tarayıcı Ayarları
-
-- **Tarama Modu**: Hedef sayfalardaki linkleri takip et (boolean)
-- **Maksimum Derinlik**: Ne kadar derin taranacağı (1-5)
-- **Sayfa Limiti**: URL başına maksimum taranacak sayfa (5-50)
+| Değişken | Açıklama |
+|---|---|
+| `MIA_API_KEY`, `MIA_BASE_URL` | OpenAI uyumlu API anahtarı ve adresi |
+| `LLM_MODEL` | Muhakeme modeli (`gpt-oss-120b`) |
+| `EMBEDDING_MODEL` | Embedding modeli (`qwen3-embedding-8b`, 4096 boyut) |
+| `LLM_PROVIDERS` | OpenRouter'da önce denenecek sunucular, boş bırakılabilir |
+| `LLM_REASONING` | Düşünme düzeyi: `low`, `medium`, `high` |
 
 ---
 
 ## Test
+
+Kaynak, hesap ve cevap denetimi testleri (API anahtarı gerekmez):
+```bash
+python -m pytest tests/test_evidence.py -v
+```
 
 Uçtan uca testleri çalıştırın:
 ```bash
@@ -698,7 +675,6 @@ Tek tek bileşenleri test edin:
 ```bash
 python -m pytest tests/test_web_scraper.py -v
 python -m pytest tests/test_cache.py -v
-python -m pytest tests/test_agents.py -v
 ```
 
 ---
@@ -733,8 +709,8 @@ pip install --upgrade chromadb
 ```
 
 **2. API Anahtarı Hataları**
-- `.env` dosyasının `MIA_API_KEY` ve `FIRECRAWL_API_KEY` içerdiğini doğrulayın
-- API anahtarı geçerliliğini ve kotasını kontrol edin
+- `.env` dosyasının `MIA_API_KEY` içerdiğini doğrulayın
+- API anahtarı geçerliliğini ve bakiyesini kontrol edin. Bakiye biterse (402 hatası) sorular "Belgelerde bulunamadı" dönebilir
 
 **3. Büyük Dosyalarla Bellek Sorunları**
 - `ingestion/processor.py` içinde parça boyutunu artırın
@@ -743,7 +719,6 @@ pip install --upgrade chromadb
 
 **4. Timeout Hataları**
 - `core/config.py` içinde `AGENT_TIMEOUT_SECONDS` değerini artırın
-- Web tarama derinliği/limitini azaltın
 - Web tarama için internet bağlantısını kontrol edin
 
 **5. Birim Dönüşüm Hataları**
@@ -793,4 +768,4 @@ Sorular veya destek için lütfen KKB Greendeks geliştirme ekibi ile iletişime
 
 **ile KKB Greendeks için geliştirildi**
 
-*Son Güncelleme: Aralık 2025*
+*Son Güncelleme: Aralık 2026*
